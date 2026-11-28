@@ -11,6 +11,8 @@ from typing import Iterator
 
 from playwright.sync_api import BrowserContext, Error as PlaywrightError, Playwright
 
+from models import get_app_data_dir
+
 
 DEFAULT_BRAVE_LOCATIONS = [
     r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
@@ -70,7 +72,7 @@ def open_browser_context(
         )
 
     if brave_exe:
-        profile_path = Path(brave_profile_dir) if brave_profile_dir else (Path(__file__).resolve().parent / ".brave_profile")
+        profile_path = Path(brave_profile_dir) if brave_profile_dir else (get_app_data_dir() / ".brave_profile")
         profile_path.mkdir(parents=True, exist_ok=True)
         temp_fallback_dir: str | None = None
         launch_kwargs = dict(

@@ -4,7 +4,24 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from urllib.parse import unquote, urlparse
+import os
 import re
+import sys
+
+
+def get_app_data_dir() -> Path:
+    """Return persistent writable directory for settings and browser profile."""
+    if getattr(sys, "frozen", False):
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "FitGirlRepackDownloader"
+        base.mkdir(parents=True, exist_ok=True)
+        return base
+    return Path(__file__).resolve().parent
+
+
+def get_resource_path(relative_path: str) -> Path:
+    """Resolve bundled asset path for both source and frozen PyInstaller builds."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base / relative_path
 
 
 class PartStatus(str, Enum):
@@ -59,7 +76,7 @@ class AppConfig:
     connections: int = 8
     browser_engine: str = "brave"  # "brave", "auto", or "chromium"
     brave_path: str = ""
-    brave_profile_dir: str = str(Path(__file__).resolve().parent / ".brave_profile")
+    brave_profile_dir: str = field(default_factory=lambda: str(get_app_data_dir() / ".brave_profile"))
     url_filter_regex: str = ""
     paste_password: str = ""
     file_password: str = ""

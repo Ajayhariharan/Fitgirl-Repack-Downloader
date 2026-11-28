@@ -21,10 +21,23 @@ playwright install chromium
 
 ## Run
 
+### Option 1: Standalone Windows App (No Python Needed)
+
+Download `FitGirl Repack Downloader.exe` from the repository's **Releases** page (`v1.0.0`) or build it locally into `dist\FitGirl Repack Downloader.exe`, then double-click to launch.
+
+### Option 2: Run from Source
+
 Double-click `run.bat` or run:
 
 ```powershell
 python main.py
+```
+
+## Build Standalone `.exe`
+
+```powershell
+pip install pyinstaller
+python build_app.py
 ```
 
 ## Tests

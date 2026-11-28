@@ -1,0 +1,52 @@
+name: Build Windows App
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '*.py'
+      - 'requirements.txt'
+      - 'assets/**'
+      - '.github/workflows/build-app.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Build executable
+        run: python build_app.py
+
+      - name: Upload Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FitGirl-Repack-Downloader-Windows
+          path: dist/FitGirl Repack Downloader.exe
+
+      - name: Publish Release Asset
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v1.0.0"
+          $exe = "dist/FitGirl Repack Downloader.exe"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag $exe --title "FitGirl Repack Downloader $tag" --notes "Standalone Windows executable built automatically."
+          } else {
+            gh release upload $tag $exe --clobber
+          }

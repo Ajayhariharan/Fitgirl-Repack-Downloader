@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, QObject, QRectF, pyqtSignal
-from PyQt6.QtGui import QAction, QBrush, QColor, QFont, QPainter, QPalette, QPen
+from PyQt6.QtGui import QAction, QBrush, QColor, QFont, QIcon, QPainter, QPalette, QPen
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -40,9 +40,17 @@ from PyQt6.QtWidgets import (
 from browser_factory import find_brave_executable, open_url_in_browser
 from downloader import AutomationDownloader
 from link_extractor import extract_links_from_raw_input, fetch_links_from_url
-from models import AppConfig, DownloadPart, PartStatus, format_bytes, format_duration
+from models import (
+    AppConfig,
+    DownloadPart,
+    PartStatus,
+    format_bytes,
+    format_duration,
+    get_app_data_dir,
+    get_resource_path,
+)
 
-SETTINGS_PATH = Path(__file__).resolve().parent / "settings.json"
+SETTINGS_PATH = get_app_data_dir() / "settings.json"
 
 DARK_STYLESHEET = """
 QMainWindow, QDialog {
@@ -299,6 +307,9 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("FitGirl Repack Downloader — Sequential Background Automation")
+        icon_file = get_resource_path("assets/app.ico")
+        if icon_file.exists():
+            self.setWindowIcon(QIcon(str(icon_file)))
         self.resize(1120, 780)
         self.setMinimumSize(940, 660)
 
@@ -617,10 +628,13 @@ class MainWindow(QMainWindow):
         root.addWidget(self.log_box, 1)
 
     def _setup_tray(self) -> None:
-        self.tray_icon = QSystemTrayIcon(
-            self.style().standardIcon(QStyle.StandardPixmap.SP_ArrowDown),
-            self,
+        icon_file = get_resource_path("assets/app.ico")
+        tray_qicon = (
+            QIcon(str(icon_file))
+            if icon_file.exists()
+            else self.style().standardIcon(QStyle.StandardPixmap.SP_ArrowDown)
         )
+        self.tray_icon = QSystemTrayIcon(tray_qicon, self)
         self.tray_icon.setToolTip("FitGirl Repack Downloader")
         menu = QMenu(self)
         show_action = QAction("Show Window", self)
@@ -1254,6 +1268,9 @@ def _apply_dark_palette(app: QApplication) -> None:
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("FitGirl Repack Downloader")
+    icon_file = get_resource_path("assets/app.ico")
+    if icon_file.exists():
+        app.setWindowIcon(QIcon(str(icon_file)))
     app.setStyle("Fusion")
     _apply_dark_palette(app)
     app.setStyleSheet(DARK_STYLESHEET)

@@ -5,6 +5,9 @@ __pycache__/
 .venv/
 venv/
 .brave_profile/
+build/
+dist/
+*.spec
 settings.json
 *.part
 *.part.meta.json
