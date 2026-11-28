@@ -1,0 +1,34 @@
+# FitGirl Repack Downloader
+
+A PyQt6 + Playwright desktop automation downloader for sequential multi-part downloads with Brave Browser support and multi-chunk HTTP Range acceleration.
+
+## Features
+
+- **Automatic Link Extraction**: Parses PrivateBin paste pages (client-side decrypted `#prettyprint` / `#plaintext` containers) or direct pasted URL lists.
+- **Brave Browser Automation**: Uses your local Brave Browser (`brave.exe`) with an isolated `.brave_profile` directory, automatic ad-popup tab dismissal, and off-host redirect recovery.
+- **Background or Visible Mode**: Runs silently in headless mode by default, or visibly when unchecking **Run in Background (Headless)**.
+- **Multi-Chunk Acceleration**: Splits downloads across parallel HTTP `Range` connections (default `8`, configurable `1–16`) with dynamic chunk work-stealing and a live multi-chunk piece visualizer.
+- **Pause / Resume & Skip Existing**: Saves chunk progress in `.part` + `.part.meta.json` files for resumable transfers and skips already-completed files automatically.
+
+## Setup
+
+```powershell
+pip install -r requirements.txt
+playwright install chromium
+```
+
+> **Note**: Brave Browser (`C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe` or custom path in **Advanced Options**) is used by default when installed, with automatic fallback options in the **Browser** selector.
+
+## Run
+
+Double-click `run.bat` or run:
+
+```powershell
+python main.py
+```
+
+## Tests
+
+```powershell
+python -m pytest -v tests/test_automation.py
+```
