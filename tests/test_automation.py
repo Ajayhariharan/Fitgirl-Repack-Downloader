@@ -73,16 +73,26 @@ class MockDownloadSiteHandler(BaseHTTPRequestHandler):
             part_num = int(m.group(1))
             filename = f"part00{part_num}.rar"
             MockDownloadSiteHandler.click_counts[filename] = 0
-            # Simulate Step 1 (op=download1 + method_free) before Step 2 countdown for part 1
+            # Simulate Step 1 (op=download1 + method_free) with click-1 ad popup before Step 2 countdown for part 1
             if part_num == 1:
                 html = f"""<!doctype html>
 <html>
 <head><title>FileKeeper Step 1 - {filename}</title></head>
 <body>
-  <form method="POST" action="/fk_step2/{part_num}">
+  <form id="step1-form" method="POST" action="/fk_step2/{part_num}">
     <input type="hidden" name="op" value="download1" />
-    <button type="submit" name="method_free" value="Free Download">Free Download</button>
+    <button id="step1-btn" type="submit" name="method_free" value="Free Download">Free Download</button>
   </form>
+  <script>
+    let s1Clicks = 0;
+    document.getElementById('step1-btn').addEventListener('click', (e) => {{
+      s1Clicks += 1;
+      if (s1Clicks === 1) {{
+        e.preventDefault();
+        window.open('/ad_popup', '_blank');
+      }}
+    }});
+  </script>
 </body>
 </html>"""
                 self._send_html(html)

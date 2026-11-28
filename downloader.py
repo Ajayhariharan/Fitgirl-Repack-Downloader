@@ -530,7 +530,7 @@ class AutomationDownloader:
         max_wait = max(float(self.config.timeout_seconds), 45.0)
         deadline = time.monotonic() + max_wait
         last_sec_logged = ""
-        step1_clicked = False
+        step1_clicks = 0
 
         while time.monotonic() < deadline:
             if self.stop_event.is_set():
@@ -623,14 +623,14 @@ class AutomationDownloader:
                 last_sec_logged = ""
                 continue
 
-            if state["hasStep1"] and not step1_clicked:
-                step1_clicked = True
-                self._log(f"[Part {part.index}] Submitting Free Download step...")
+            if state["hasStep1"] and step1_clicks < 4:
+                step1_clicks += 1
+                self._log(f"[Part {part.index}] Submitting Free Download step (click {step1_clicks})...")
                 try:
                     page.locator("button[name='method_free'], input[name='method_free']").first.click(timeout=5000)
                 except Exception:
-                    step1_clicked = False
-                page.wait_for_timeout(800)
+                    pass
+                page.wait_for_timeout(1200)
                 continue
 
             if state["btnReady"]:
