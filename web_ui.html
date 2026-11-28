@@ -42,7 +42,7 @@
       border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px;
     }
     label { font-size: 12px; font-weight: 600; color: var(--muted); display: block; margin-bottom: 4px; }
-    input[type="text"], input[type="url"], input[type="password"], select, textarea {
+    input[type="text"], input[type="url"], input[type="password"], input[type="number"], select, textarea {
       width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
       border-radius: 8px; padding: 11px 12px; font-size: 16px; outline: none;
     }
@@ -155,6 +155,17 @@
         </div>
       </div>
 
+      <div class="row">
+        <div class="grow">
+          <label for="startPart">Start From Part #</label>
+          <input id="startPart" type="number" min="1" value="1" inputmode="numeric" placeholder="1" />
+        </div>
+        <div class="grow">
+          <label for="endPart">End Part # (optional)</label>
+          <input id="endPart" type="number" min="1" inputmode="numeric" placeholder="All" />
+        </div>
+      </div>
+
       <button id="advBtn" type="button" class="btn-sm" style="align-self:flex-start;">Advanced Options ▾</button>
       <div id="advBox" class="adv-box">
         <div>
@@ -212,6 +223,7 @@
       pollTimer: null,
       triggeredTokens: new Set(),
       paused: false,
+      showSkipped: false,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -248,6 +260,16 @@
       setTimeout(() => a.remove(), 1500);
     }
 
+    function applyPartRange() {
+      if (state.sessionId || !state.parts.length) return;
+      const startVal = Math.max(1, parseInt($("startPart").value || "1", 10) || 1);
+      const endRaw = parseInt($("endPart").value || "0", 10) || 0;
+      for (const p of state.parts) {
+        p.enabled = (p.index >= startVal) && (endRaw <= 0 || p.index <= endRaw);
+      }
+      renderParts();
+    }
+
     function renderParts() {
       const list = $("partsList");
       list.innerHTML = "";
@@ -257,6 +279,33 @@
       let doneBytes = 0;
       let activeSpeed = 0;
       let pctSum = 0;
+      let hiddenCount = 0;
+
+      const startVal = Math.max(1, parseInt($("startPart").value || "1", 10) || 1);
+      if (!state.showSkipped) {
+        hiddenCount = state.parts.filter(p => !p.enabled && p.index < startVal && p.status === "Pending").length;
+      }
+      if (hiddenCount > 0) {
+        const notice = document.createElement("div");
+        notice.className = "row";
+        notice.style.justifyContent = "space-between";
+        notice.style.padding = "6px 10px";
+        notice.style.background = "#1e293b";
+        notice.style.border = "1px solid #334155";
+        notice.style.borderRadius = "10px";
+        const msg = document.createElement("span");
+        msg.style.fontSize = "12px";
+        msg.style.color = "#94a3b8";
+        msg.textContent = `Skipping ${hiddenCount} earlier part(s) (#001 – #${String(startVal - 1).padStart(3, "0")})`;
+        const showBtn = document.createElement("button");
+        showBtn.type = "button";
+        showBtn.className = "btn-sm";
+        showBtn.textContent = "Show";
+        showBtn.addEventListener("click", () => { state.showSkipped = true; renderParts(); });
+        notice.appendChild(msg);
+        notice.appendChild(showBtn);
+        list.appendChild(notice);
+      }
 
       for (const p of state.parts) {
         if (p.enabled) {
@@ -267,6 +316,9 @@
           if (p.status === "Downloading") activeSpeed += (p.speed_bps || 0);
           const pct = p.status === "Completed" ? 100 : (p.total_bytes > 0 ? Math.min(100, (p.downloaded_bytes / p.total_bytes) * 100) : 0);
           pctSum += pct;
+        }
+        if (!state.showSkipped && !p.enabled && p.index < startVal && p.status === "Pending") {
+          continue;
         }
 
         const pct = p.status === "Completed" ? 100 : (p.total_bytes > 0 ? Math.min(100, (p.downloaded_bytes / p.total_bytes) * 100) : 0);
@@ -349,7 +401,12 @@
       $("stopBtn").disabled = !running;
       $("parallelSel").disabled = running;
       $("modeSel").disabled = running;
+      $("startPart").disabled = running;
+      $("endPart").disabled = running;
     }
+
+    $("startPart").addEventListener("input", applyPartRange);
+    $("endPart").addEventListener("input", applyPartRange);
 
     $("advBtn").addEventListener("click", () => {
       const box = $("advBox");
@@ -382,10 +439,11 @@
       const data = await res.json();
       if (!res.ok) { addLog("Error: " + (data.detail || "Parse failed")); return; }
       state.parts = data.parts;
+      state.showSkipped = false;
       $("rawBox").style.display = "none";
       setPill(`Ready (${state.parts.length})`, "#334155");
       addLog(`Loaded ${state.parts.length} links.`);
-      renderParts();
+      applyPartRange();
     });
 
     async function fetchLinks() {
@@ -407,9 +465,10 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Fetch failed");
         state.parts = data.parts;
+        state.showSkipped = false;
         setPill(`Ready (${state.parts.length})`, "#334155");
         addLog(`Found ${state.parts.length} parts.`);
-        renderParts();
+        applyPartRange();
         return true;
       } catch (err) {
         setPill("Fetch Failed", "#b91c1c");
@@ -480,6 +539,8 @@
           parallel_parts: parseInt($("parallelSel").value, 10),
           transfer_mode: $("modeSel").value,
           file_password: $("filePwd").value,
+          start_part: Math.max(1, parseInt($("startPart").value || "1", 10) || 1),
+          end_part: (parseInt($("endPart").value || "0", 10) || 0) || null,
         }),
       });
       const data = await res.json();

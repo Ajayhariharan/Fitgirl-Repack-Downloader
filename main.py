@@ -457,6 +457,15 @@ class MainWindow(QMainWindow):
         self.retries_spin.setFixedWidth(58)
         opts_row2.addWidget(self.retries_spin)
 
+        opts_row2.addWidget(QLabel("Start Part:"))
+        self.start_part_spin = QSpinBox()
+        self.start_part_spin.setRange(1, 9999)
+        self.start_part_spin.setValue(1)
+        self.start_part_spin.setFixedWidth(64)
+        self.start_part_spin.setToolTip("Start downloading from this part number (earlier parts are skipped)")
+        self.start_part_spin.valueChanged.connect(self._apply_start_part_filter)
+        opts_row2.addWidget(self.start_part_spin)
+
         opts_row2.addStretch(1)
         cfg_layout.addLayout(opts_row2)
 
@@ -801,6 +810,10 @@ class MainWindow(QMainWindow):
         parts, auto_start = payload
         self.is_fetching = False
         self.parts = parts
+        start_from = self.start_part_spin.value()
+        if start_from > 1:
+            for p in self.parts:
+                p.enabled = p.index >= start_from
         self._rebuild_table()
 
         if auto_start and not self.stop_event.is_set():
@@ -1121,6 +1134,18 @@ class MainWindow(QMainWindow):
         menu.addAction(open_url_act)
         menu.exec(self.table.viewport().mapToGlobal(pos))
 
+    def _apply_start_part_filter(self, start_from: int) -> None:
+        if self.is_running or not self.parts:
+            return
+        self.table.blockSignals(True)
+        for row, p in enumerate(self.parts):
+            p.enabled = p.index >= start_from
+            item = self.table.item(row, 0)
+            if item is not None:
+                item.setCheckState(Qt.CheckState.Checked if p.enabled else Qt.CheckState.Unchecked)
+        self.table.blockSignals(False)
+        self._refresh_overall_stats()
+
     def _set_rows_enabled(self, rows: list[int], enabled: bool) -> None:
         if self.is_running:
             return
@@ -1188,6 +1213,7 @@ class MainWindow(QMainWindow):
         self.parallel_spin.setEnabled(not busy)
         self.conns_spin.setEnabled(not busy)
         self.retries_spin.setEnabled(not busy)
+        self.start_part_spin.setEnabled(not busy)
         self.clear_done_btn.setEnabled(not busy and bool(self.parts))
         self.clear_all_btn.setEnabled(not busy and bool(self.parts))
         self.retry_failed_btn.setEnabled(

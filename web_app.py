@@ -51,6 +51,8 @@ class SessionCreateRequest(BaseModel):
     parallel_parts: int = 2
     transfer_mode: str = "stream"  # "stream" or "direct"
     file_password: str = ""
+    start_part: int = 1
+    end_part: int | None = None
 
 
 @dataclass
@@ -351,12 +353,14 @@ def api_create_session(req: SessionCreateRequest) -> dict[str, str]:
         raise HTTPException(status_code=400, detail="No parts in queue.")
 
     sid = uuid.uuid4().hex[:12]
+    start_part = max(1, int(req.start_part or 1))
+    end_part = int(req.end_part) if (req.end_part and req.end_part > 0) else None
     web_parts = [
         WebPartState(
             index=p.index,
             url=p.url,
             filename=p.filename or f"part_{p.index:03d}.rar",
-            enabled=p.enabled,
+            enabled=p.enabled and (p.index >= start_part) and (end_part is None or p.index <= end_part),
         )
         for p in req.parts
     ]

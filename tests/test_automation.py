@@ -622,10 +622,10 @@ def test_mobile_web_app_end_to_end(mock_server: str, tmp_path: Path, monkeypatch
     parts = fetch_res.json()["parts"]
     assert len(parts) == 3
 
-    # 3. Start session for part 1 & stream through FastAPI proxy
+    # 3. Start session with start_part=2 (skips part 1, downloads part 2 cleanly)
     sess_res = client.post(
         "/api/sessions",
-        json={"parts": parts[:1], "parallel_parts": 1, "transfer_mode": "stream"},
+        json={"parts": parts[:2], "parallel_parts": 1, "transfer_mode": "stream", "start_part": 2},
     )
     assert sess_res.status_code == 200
     sid = sess_res.json()["session_id"]
@@ -633,9 +633,10 @@ def test_mobile_web_app_end_to_end(mock_server: str, tmp_path: Path, monkeypatch
     token = None
     for _ in range(40):
         st = client.get(f"/api/sessions/{sid}").json()
-        p0 = st["parts"][0]
-        if p0.get("download_token"):
-            token = p0["download_token"]
+        assert st["parts"][0]["enabled"] is False
+        p1 = st["parts"][1]
+        if p1.get("download_token"):
+            token = p1["download_token"]
             break
         assert not st["finished"], f"Unexpected finish: {st}"
         time.sleep(0.25)
@@ -643,7 +644,7 @@ def test_mobile_web_app_end_to_end(mock_server: str, tmp_path: Path, monkeypatch
     assert token is not None
     dl_res = client.get(f"/api/stream/{token}")
     assert dl_res.status_code == 200
-    assert dl_res.content == PARTS_PAYLOADS["part001.rar"]
+    assert dl_res.content == PARTS_PAYLOADS["part002.rar"]
 
     # Wait briefly for session completion
     for _ in range(20):
