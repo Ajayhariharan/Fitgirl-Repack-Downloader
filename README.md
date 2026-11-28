@@ -34,6 +34,17 @@ Double-click `run.bat` or run:
 python main.py
 ```
 
+### Option 3: Mobile Web App (Render / Browser)
+
+Deploy directly to Render using the included `Dockerfile` and `render.yaml`:
+
+- One-click Render Blueprint URL: `https://render.com/deploy?repo=https://github.com/Ajayhariharan/Fitgirl-Repack-Downloader`
+- Or run locally for mobile/LAN testing:
+
+```powershell
+uvicorn web_app:app --host 0.0.0.0 --port 8000
+```
+
 ## Build Standalone `.exe`
 
 ```powershell

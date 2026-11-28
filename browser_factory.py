@@ -121,7 +121,10 @@ def open_browser_context(
                 shutil.rmtree(temp_fallback_dir, ignore_errors=True)
         return
 
-    browser = playwright.chromium.launch(headless=headless)
+    launch_args = []
+    if os.name != "nt":
+        launch_args = ["--no-sandbox", "--disable-dev-shm-usage"]
+    browser = playwright.chromium.launch(headless=headless, args=launch_args)
     context = browser.new_context(
         accept_downloads=accept_downloads,
         viewport={"width": 1280, "height": 800},

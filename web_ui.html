@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>FitGirl Repack Downloader — Mobile Web</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --blue: #2563eb;
+      --blue-hover: #1d4ed8;
+      --green: #16a34a;
+      --amber: #d97706;
+      --red: #dc2626;
+      --sky: #38bdf8;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 15px;
+      line-height: 1.45;
+      padding: 12px 12px 84px;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .title { font-size: 19px; font-weight: 700; margin: 0; }
+    .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .pill {
+      padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      background: #334155; color: #f8fafc; white-space: nowrap;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px;
+    }
+    label { font-size: 12px; font-weight: 600; color: var(--muted); display: block; margin-bottom: 4px; }
+    input[type="text"], input[type="url"], input[type="password"], select, textarea {
+      width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 11px 12px; font-size: 16px; outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: #3b82f6; }
+    textarea { min-height: 96px; resize: vertical; font-family: ui-monospace, monospace; font-size: 13px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .row > .grow { flex: 1 1 160px; }
+    button {
+      border: 1px solid #475569; background: #334155; color: #fff;
+      border-radius: 9px; padding: 11px 14px; font-size: 14px; font-weight: 600;
+      cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    button:active { transform: scale(0.98); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-blue { background: var(--blue); border-color: #3b82f6; }
+    .btn-green { background: var(--green); border-color: #22c55e; }
+    .btn-amber { background: var(--amber); border-color: #f59e0b; }
+    .btn-red { background: var(--red); border-color: #ef4444; }
+    .btn-sm { min-height: 36px; padding: 6px 11px; font-size: 13px; }
+    .pbar-wrap {
+      width: 100%; height: 18px; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 999px; overflow: hidden; position: relative;
+    }
+    .pbar-fill {
+      height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #22c55e);
+      transition: width 0.2s ease;
+    }
+    .pbar-text {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 700; color: #f8fafc; text-shadow: 0 1px 2px rgba(0,0,0,.6);
+    }
+    .stats-line { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+    .adv-box { display: none; flex-direction: column; gap: 8px; padding-top: 4px; border-top: 1px solid var(--border); }
+    .adv-box.open { display: flex; }
+    .parts-list { display: flex; flex-direction: column; gap: 8px; }
+    .part-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .part-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .part-name {
+      font-size: 13px; font-weight: 600; word-break: break-all; flex: 1;
+      display: flex; align-items: flex-start; gap: 8px;
+    }
+    .part-name input[type="checkbox"] { width: 18px; height: 18px; margin-top: 1px; accent-color: #2563eb; }
+    .part-badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: #334155; white-space: nowrap; }
+    .st-Completed { background: #14532d; color: #86efac; }
+    .st-Downloading { background: #1e3a8a; color: #93c5fd; }
+    .st-Preparing, .st-Waiting { background: #78350f; color: #fde68a; }
+    .st-Ready { background: #065f46; color: #6ee7b7; }
+    .st-Error, .st-Stopped { background: #7f1d1d; color: #fca5a5; }
+    .log-box {
+      background: #020617; border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; font-family: ui-monospace, monospace; font-size: 11px; color: #cbd5e1;
+      max-height: 150px; overflow-y: auto; white-space: pre-wrap;
+    }
+    .hint {
+      font-size: 12px; color: #93c5fd; background: rgba(37, 99, 235, 0.12);
+      border: 1px solid rgba(59, 130, 246, 0.35); border-radius: 8px; padding: 8px 10px;
+    }
+    .sticky-bar {
+      position: fixed; left: 0; right: 0; bottom: 0; background: rgba(15, 23, 42, 0.96);
+      border-top: 1px solid var(--border); padding: 10px 12px; backdrop-filter: blur(8px);
+      display: flex; justify-content: center; z-index: 20;
+    }
+    .sticky-inner { width: 100%; max-width: 720px; display: flex; gap: 8px; }
+    .sticky-inner button { flex: 1; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div>
+        <h1 class="title">FitGirl Repack Downloader</h1>
+        <div class="sub">Mobile Chrome Automation — closes ad popups, clicks Download on 3rd try, streams parts automatically.</div>
+      </div>
+      <span id="statusPill" class="pill">Idle</span>
+    </div>
+
+    <div class="card">
+      <div>
+        <label for="sourceUrl">Website / Paste URL</label>
+        <input id="sourceUrl" type="url" placeholder="https://paste.fitgirl-repacks.site/?..." autocomplete="off" />
+      </div>
+      <div class="row">
+        <button id="pasteClipBtn" type="button" class="btn-sm">📋 Paste</button>
+        <button id="fetchBtn" type="button" class="btn-blue grow">Fetch Links</button>
+        <button id="rawToggleBtn" type="button" class="btn-sm">Raw Links</button>
+      </div>
+
+      <div id="rawBox" style="display:none; flex-direction:column; gap:8px;">
+        <textarea id="rawText" placeholder="Paste one URL per line..."></textarea>
+        <button id="loadRawBtn" type="button" class="btn-blue btn-sm">Load Pasted Links</button>
+      </div>
+
+      <div class="row">
+        <div class="grow">
+          <label for="parallelSel">Simultaneous Parts</label>
+          <select id="parallelSel">
+            <option value="1">1 Part at a time (Fastest per file)</option>
+            <option value="2" selected>2 Parts simultaneously</option>
+          </select>
+        </div>
+        <div class="grow">
+          <label for="modeSel">Mobile Chrome Mode</label>
+          <select id="modeSel">
+            <option value="stream" selected>Proxy Stream (Auto-Next in Chrome)</option>
+            <option value="direct">Direct CDN Link</option>
+          </select>
+        </div>
+      </div>
+
+      <button id="advBtn" type="button" class="btn-sm" style="align-self:flex-start;">Advanced Options ▾</button>
+      <div id="advBox" class="adv-box">
+        <div>
+          <label for="pastePwd">Paste Password (optional)</label>
+          <input id="pastePwd" type="password" placeholder="Only if paste is password-protected" />
+        </div>
+        <div>
+          <label for="filePwd">File Password (optional)</label>
+          <input id="filePwd" type="password" placeholder="Only if host asks for file password" />
+        </div>
+        <div>
+          <label for="filterRegex">URL Filter Regex (optional)</label>
+          <input id="filterRegex" type="text" placeholder="Auto (filekeeper / .rar / .zip / part)" />
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="pbar-wrap">
+        <div id="overallFill" class="pbar-fill"></div>
+        <div id="overallPct" class="pbar-text">0%</div>
+      </div>
+      <div class="stats-line">
+        <span id="overallCounts">0 / 0 parts</span>
+        <span id="overallSpeed">Idle</span>
+      </div>
+      <div id="chromeHint" class="hint" style="display:none;">
+        If Chrome shows <b>"Download multiple files?"</b>, tap <b>Allow</b> so subsequent parts start automatically.
+      </div>
+    </div>
+
+    <div id="partsList" class="parts-list"></div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;">
+        <strong style="font-size:13px; color:var(--muted);">Activity Log</strong>
+        <button id="clearLogBtn" type="button" class="btn-sm">Clear</button>
+      </div>
+      <div id="logBox" class="log-box">Ready.</div>
+    </div>
+  </div>
+
+  <div class="sticky-bar">
+    <div class="sticky-inner">
+      <button id="startBtn" type="button" class="btn-green">▶ Start</button>
+      <button id="pauseBtn" type="button" class="btn-amber" disabled>⏸ Pause</button>
+      <button id="stopBtn" type="button" class="btn-red" disabled>■ Stop</button>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      parts: [],
+      sessionId: null,
+      pollTimer: null,
+      triggeredTokens: new Set(),
+      paused: false,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function fmtBytes(n) {
+      if (!n || n <= 0) return "0 B";
+      const u = ["B", "KB", "MB", "GB"];
+      let v = n, i = 0;
+      while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+      return `${v.toFixed(i < 2 ? 0 : 2)} ${u[i]}`;
+    }
+
+    function setPill(text, color = "#334155") {
+      const p = $("statusPill");
+      p.textContent = text;
+      p.style.background = color;
+    }
+
+    function addLog(msg) {
+      const box = $("logBox");
+      const ts = new Date().toTimeString().slice(0, 8);
+      box.textContent += `\n[${ts}] ${msg}`;
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function triggerBrowserDownload(url, filename) {
+      const a = document.createElement("a");
+      a.href = url;
+      if (filename) a.download = filename;
+      a.rel = "noopener";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => a.remove(), 1500);
+    }
+
+    function renderParts() {
+      const list = $("partsList");
+      list.innerHTML = "";
+      let doneCount = 0;
+      let enabledCount = 0;
+      let totalBytes = 0;
+      let doneBytes = 0;
+      let activeSpeed = 0;
+      let pctSum = 0;
+
+      for (const p of state.parts) {
+        if (p.enabled) {
+          enabledCount++;
+          if (p.status === "Completed") doneCount++;
+          if (p.total_bytes > 0) totalBytes += p.total_bytes;
+          doneBytes += (p.downloaded_bytes || 0);
+          if (p.status === "Downloading") activeSpeed += (p.speed_bps || 0);
+          const pct = p.status === "Completed" ? 100 : (p.total_bytes > 0 ? Math.min(100, (p.downloaded_bytes / p.total_bytes) * 100) : 0);
+          pctSum += pct;
+        }
+
+        const pct = p.status === "Completed" ? 100 : (p.total_bytes > 0 ? Math.min(100, (p.downloaded_bytes / p.total_bytes) * 100) : 0);
+        const card = document.createElement("div");
+        card.className = "part-card";
+
+        const top = document.createElement("div");
+        top.className = "part-top";
+
+        const nameWrap = document.createElement("label");
+        nameWrap.className = "part-name";
+        const chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.checked = !!p.enabled;
+        chk.disabled = !!state.sessionId;
+        chk.addEventListener("change", () => { p.enabled = chk.checked; });
+        const titleSpan = document.createElement("span");
+        titleSpan.textContent = `#${String(p.index).padStart(3, "0")} ${p.filename}`;
+        nameWrap.appendChild(chk);
+        nameWrap.appendChild(titleSpan);
+
+        const badge = document.createElement("span");
+        const stClass = `st-${(p.status || "Pending").split(" ")[0]}`;
+        badge.className = `part-badge ${stClass}`;
+        badge.textContent = p.status_detail || p.status || "Pending";
+
+        top.appendChild(nameWrap);
+        top.appendChild(badge);
+        card.appendChild(top);
+
+        const pbar = document.createElement("div");
+        pbar.className = "pbar-wrap";
+        pbar.style.height = "12px";
+        const fill = document.createElement("div");
+        fill.className = "pbar-fill";
+        fill.style.width = `${pct.toFixed(1)}%`;
+        pbar.appendChild(fill);
+        card.appendChild(pbar);
+
+        const meta = document.createElement("div");
+        meta.className = "stats-line";
+        const sizeTxt = p.total_bytes > 0 ? `${fmtBytes(p.downloaded_bytes)} / ${fmtBytes(p.total_bytes)}` : (p.downloaded_bytes > 0 ? fmtBytes(p.downloaded_bytes) : "--");
+        const spdTxt = p.speed_bps > 0 ? `${fmtBytes(p.speed_bps)}/s` : (p.error_message || "");
+        meta.innerHTML = `<span>${sizeTxt} (${pct.toFixed(0)}%)</span><span>${spdTxt}</span>`;
+        card.appendChild(meta);
+
+        if (p.download_token) {
+          const actions = document.createElement("div");
+          actions.className = "row";
+          const dlLink = document.createElement("a");
+          const mode = $("modeSel").value;
+          dlLink.href = mode === "direct" ? `/api/direct/${p.download_token}` : `/api/stream/${p.download_token}`;
+          dlLink.download = p.filename;
+          dlLink.style.textDecoration = "none";
+          dlLink.style.flex = "1";
+          const dlBtn = document.createElement("button");
+          dlBtn.type = "button";
+          dlBtn.className = "btn-blue btn-sm";
+          dlBtn.style.width = "100%";
+          dlBtn.textContent = mode === "direct" ? "⬇ Open Direct CDN" : "⬇ Tap to Download in Chrome";
+          dlLink.appendChild(dlBtn);
+          actions.appendChild(dlLink);
+          card.appendChild(actions);
+        }
+
+        list.appendChild(card);
+      }
+
+      const overallPct = enabledCount > 0 ? (pctSum / enabledCount) : 0;
+      $("overallFill").style.width = `${overallPct.toFixed(1)}%`;
+      $("overallPct").textContent = `${overallPct.toFixed(1)}%`;
+      $("overallCounts").textContent = `${doneCount} / ${enabledCount} parts • ${fmtBytes(doneBytes)}${totalBytes > 0 ? " / " + fmtBytes(totalBytes) : ""}`;
+      $("overallSpeed").textContent = activeSpeed > 0 ? `${fmtBytes(activeSpeed)}/s` : (state.sessionId ? "Working..." : "Idle");
+    }
+
+    function updateButtons(running) {
+      $("startBtn").disabled = running;
+      $("fetchBtn").disabled = running;
+      $("pauseBtn").disabled = !running;
+      $("stopBtn").disabled = !running;
+      $("parallelSel").disabled = running;
+      $("modeSel").disabled = running;
+    }
+
+    $("advBtn").addEventListener("click", () => {
+      const box = $("advBox");
+      box.classList.toggle("open");
+      $("advBtn").textContent = box.classList.contains("open") ? "Advanced Options ▴" : "Advanced Options ▾";
+    });
+
+    $("rawToggleBtn").addEventListener("click", () => {
+      const box = $("rawBox");
+      box.style.display = box.style.display === "none" ? "flex" : "none";
+    });
+
+    $("clearLogBtn").addEventListener("click", () => { $("logBox").textContent = ""; });
+
+    $("pasteClipBtn").addEventListener("click", async () => {
+      try {
+        const txt = await navigator.clipboard.readText();
+        if (txt) $("sourceUrl").value = txt.trim();
+      } catch {
+        addLog("Tap the URL box and paste manually (clipboard permission denied).");
+      }
+    });
+
+    $("loadRawBtn").addEventListener("click", async () => {
+      const res = await fetch("/api/parse", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ raw_text: $("rawText").value, filter_regex: $("filterRegex").value }),
+      });
+      const data = await res.json();
+      if (!res.ok) { addLog("Error: " + (data.detail || "Parse failed")); return; }
+      state.parts = data.parts;
+      $("rawBox").style.display = "none";
+      setPill(`Ready (${state.parts.length})`, "#334155");
+      addLog(`Loaded ${state.parts.length} links.`);
+      renderParts();
+    });
+
+    async function fetchLinks() {
+      const url = $("sourceUrl").value.trim();
+      if (!url) { addLog("Enter a Website / Paste URL first."); return false; }
+      setPill("Fetching...", "#1d4ed8");
+      $("fetchBtn").disabled = true;
+      addLog(`Fetching links from ${url}...`);
+      try {
+        const res = await fetch("/api/fetch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            source_url: url,
+            paste_password: $("pastePwd").value,
+            filter_regex: $("filterRegex").value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Fetch failed");
+        state.parts = data.parts;
+        setPill(`Ready (${state.parts.length})`, "#334155");
+        addLog(`Found ${state.parts.length} parts.`);
+        renderParts();
+        return true;
+      } catch (err) {
+        setPill("Fetch Failed", "#b91c1c");
+        addLog(`Fetch error: ${err.message}`);
+        return false;
+      } finally {
+        $("fetchBtn").disabled = false;
+      }
+    }
+
+    $("fetchBtn").addEventListener("click", fetchLinks);
+
+    async function pollSession() {
+      if (!state.sessionId) return;
+      try {
+        const res = await fetch(`/api/sessions/${state.sessionId}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Session lost");
+
+        state.parts = data.parts;
+        if (data.logs && data.logs.length) {
+          $("logBox").textContent = data.logs.join("\n");
+          $("logBox").scrollTop = $("logBox").scrollHeight;
+        }
+
+        // Auto-trigger Chrome download once per newly resolved part token
+        const mode = $("modeSel").value;
+        for (const p of state.parts) {
+          if (p.download_token && p.status === "Ready" && !state.triggeredTokens.has(p.download_token)) {
+            state.triggeredTokens.add(p.download_token);
+            const target = mode === "direct" ? `/api/direct/${p.download_token}` : `/api/stream/${p.download_token}`;
+            addLog(`[Part ${p.index}] Starting Chrome download: ${p.filename}`);
+            triggerBrowserDownload(target, p.filename);
+          }
+        }
+
+        renderParts();
+
+        if (data.finished) {
+          clearInterval(state.pollTimer);
+          state.pollTimer = null;
+          state.sessionId = null;
+          state.paused = false;
+          $("pauseBtn").textContent = "⏸ Pause";
+          updateButtons(false);
+          setPill(data.stopped ? "Stopped" : (data.failed > 0 ? `Done (${data.failed} err)` : "Complete"), data.stopped ? "#9f1239" : "#15803d");
+        }
+      } catch (err) {
+        addLog(`Sync error: ${err.message}`);
+      }
+    }
+
+    $("startBtn").addEventListener("click", async () => {
+      if (!state.parts.length) {
+        const ok = await fetchLinks();
+        if (!ok) return;
+      }
+      state.triggeredTokens.clear();
+      $("chromeHint").style.display = "block";
+      updateButtons(true);
+      setPill("Running", "#15803d");
+
+      const res = await fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          parts: state.parts,
+          parallel_parts: parseInt($("parallelSel").value, 10),
+          transfer_mode: $("modeSel").value,
+          file_password: $("filePwd").value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        updateButtons(false);
+        setPill("Error", "#b91c1c");
+        addLog("Start failed: " + (data.detail || "Unknown error"));
+        return;
+      }
+      state.sessionId = data.session_id;
+      state.pollTimer = setInterval(pollSession, 800);
+      pollSession();
+    });
+
+    $("pauseBtn").addEventListener("click", async () => {
+      if (!state.sessionId) return;
+      const res = await fetch(`/api/sessions/${state.sessionId}/pause`, { method: "POST" });
+      const data = await res.json();
+      state.paused = !!data.paused;
+      $("pauseBtn").textContent = state.paused ? "▶ Resume" : "⏸ Pause";
+      setPill(state.paused ? "Paused" : "Running", state.paused ? "#b45309" : "#15803d");
+    });
+
+    $("stopBtn").addEventListener("click", async () => {
+      if (!state.sessionId) return;
+      await fetch(`/api/sessions/${state.sessionId}/stop`, { method: "POST" });
+      setPill("Stopping...", "#b91c1c");
+    });
+  </script>
+</body>
+</html>

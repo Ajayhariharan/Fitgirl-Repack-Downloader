@@ -438,6 +438,81 @@ class AutomationDownloader:
             except Exception:
                 pass
 
+    def resolve_stream_metadata(
+        self,
+        part: DownloadPart,
+        page: Page,
+        context: BrowserContext,
+    ) -> dict[str, object]:
+        """Resolve a part URL to its direct CDN URL, filename, headers, cookies, and total_bytes."""
+        part.error_message = ""
+        part.status = PartStatus.PREPARING
+        self._emit(part)
+        self._log(f"[Part {part.index}] Opening {part.url}")
+
+        page.set_default_timeout(self.config.timeout_seconds * 1000)
+        captured_downloads: list[Download] = []
+        on_download = lambda d: captured_downloads.append(d)
+        page.on("download", on_download)
+
+        try:
+            try:
+                page.goto(part.url, wait_until="domcontentloaded", timeout=self.config.timeout_seconds * 1000)
+            except Exception as exc:
+                if "download is starting" not in str(exc).lower() or not captured_downloads:
+                    raise
+
+            if not captured_downloads:
+                self._wait_for_countdown_and_click(page, part, captured_downloads)
+
+            if not captured_downloads:
+                raise RuntimeError("Could not trigger file download from the page.")
+
+            dl = captured_downloads[0]
+            suggested = _sanitize_filename(dl.suggested_filename or part.filename)
+            if suggested and suggested != "download":
+                part.filename = suggested
+
+            dl_url = dl.url or ""
+            if not dl_url.startswith(("http://", "https://")):
+                raise RuntimeError("Resolved download is not an HTTP/HTTPS stream URL.")
+
+            cookies = {c["name"]: c["value"] for c in context.cookies()}
+            ua = page.evaluate("navigator.userAgent")
+            referer = page.url
+            try:
+                dl.cancel()
+            except Exception:
+                pass
+
+            headers = {"User-Agent": ua, "Referer": referer}
+            probe = self._probe_range_support(dl_url, headers, cookies)
+            total_bytes = probe if isinstance(probe, int) else 0
+            if not total_bytes:
+                try:
+                    with requests.get(dl_url, headers=headers, cookies=cookies, stream=True, timeout=15) as r:
+                        clen = r.headers.get("Content-Length")
+                        if clen and clen.isdigit():
+                            total_bytes = int(clen)
+                except Exception:
+                    pass
+
+            part.total_bytes = total_bytes
+            self._emit(part)
+            return {
+                "dl_url": dl_url,
+                "filename": part.filename,
+                "referer": referer,
+                "user_agent": ua,
+                "cookies": cookies,
+                "total_bytes": total_bytes,
+            }
+        finally:
+            try:
+                page.remove_listener("download", on_download)
+            except Exception:
+                pass
+
     def _wait_for_countdown_and_click(
         self,
         page: Page,
@@ -573,6 +648,7 @@ class AutomationDownloader:
         click_here_re = re.compile(r"^click\s+here\.?$", re.IGNORECASE)
 
         candidates = [
+            page.locator("#download-button"),
             page.locator("#download-button"),
             page.locator("#download-button"),
             page.locator("#download-button"),

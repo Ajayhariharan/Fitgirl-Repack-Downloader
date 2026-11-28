@@ -564,6 +564,60 @@ def test_simultaneous_two_parts_download(mock_server: str, tmp_path: Path):
         assert (tmp_path / fname).read_bytes() == PARTS_PAYLOADS[fname]
 
 
+def test_mobile_web_app_end_to_end(mock_server: str, tmp_path: Path, monkeypatch):
+    from fastapi.testclient import TestClient
+    import browser_factory
+    import web_app
+
+    monkeypatch.setattr(browser_factory, "get_app_data_dir", lambda: tmp_path)
+    client = TestClient(web_app.app)
+
+    # 1. Health & HTML UI
+    assert client.get("/health").json() == {"status": "ok"}
+    html_res = client.get("/")
+    assert html_res.status_code == 200
+    assert "FitGirl Repack Downloader" in html_res.text
+
+    # 2. Fetch paste links via Playwright
+    fetch_res = client.post("/api/fetch", json={"source_url": f"{mock_server}/paste#key"})
+    assert fetch_res.status_code == 200
+    parts = fetch_res.json()["parts"]
+    assert len(parts) == 3
+
+    # 3. Start session for part 1 & stream through FastAPI proxy
+    sess_res = client.post(
+        "/api/sessions",
+        json={"parts": parts[:1], "parallel_parts": 1, "transfer_mode": "stream"},
+    )
+    assert sess_res.status_code == 200
+    sid = sess_res.json()["session_id"]
+
+    token = None
+    for _ in range(40):
+        st = client.get(f"/api/sessions/{sid}").json()
+        p0 = st["parts"][0]
+        if p0.get("download_token"):
+            token = p0["download_token"]
+            break
+        assert not st["finished"], f"Unexpected finish: {st}"
+        time.sleep(0.25)
+
+    assert token is not None
+    dl_res = client.get(f"/api/stream/{token}")
+    assert dl_res.status_code == 200
+    assert dl_res.content == PARTS_PAYLOADS["part001.rar"]
+
+    # Wait briefly for session completion
+    for _ in range(20):
+        st = client.get(f"/api/sessions/{sid}").json()
+        if st["finished"]:
+            break
+        time.sleep(0.15)
+    assert st["finished"] is True
+    assert st["completed"] == 1
+    assert st["failed"] == 0
+
+
 def test_pyqt_ui_smoke(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PyQt6.QtWidgets import QApplication
