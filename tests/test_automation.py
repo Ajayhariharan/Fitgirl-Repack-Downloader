@@ -536,6 +536,34 @@ def test_multi_connection_segmented_download_and_resume(mock_server: str, tmp_pa
     assert not (tmp_path / "big_multi.rar.part.meta.json").exists()
 
 
+def test_simultaneous_two_parts_download(mock_server: str, tmp_path: Path):
+    parts = [
+        DownloadPart(index=1, url=f"{mock_server}/cdn/part001.rar", filename="part001.rar"),
+        DownloadPart(index=2, url=f"{mock_server}/cdn/part002.rar", filename="part002.rar"),
+        DownloadPart(index=3, url=f"{mock_server}/cdn/part003.rar", filename="part003.rar"),
+    ]
+    cfg = AppConfig(
+        download_dir=str(tmp_path),
+        headless=True,
+        parallel_parts=2,
+        connections=4,
+        browser_engine="auto",
+        brave_profile_dir=str(tmp_path / "brave_profile"),
+        max_retries=2,
+        timeout_seconds=15,
+        delay_between_parts_seconds=0.0,
+    )
+    engine = AutomationDownloader(
+        config=cfg,
+        stop_event=threading.Event(),
+        pause_event=threading.Event(),
+    )
+    completed, skipped, failed = engine.run_queue(parts)
+    assert (completed, skipped, failed) == (3, 0, 0)
+    for fname in ("part001.rar", "part002.rar", "part003.rar"):
+        assert (tmp_path / fname).read_bytes() == PARTS_PAYLOADS[fname]
+
+
 def test_pyqt_ui_smoke(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PyQt6.QtWidgets import QApplication

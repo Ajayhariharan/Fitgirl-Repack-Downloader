@@ -103,13 +103,16 @@ class AutomationDownloader:
         return True
 
     def run_queue(self, parts: list[DownloadPart]) -> tuple[int, int, int]:
-        """Download enabled parts sequentially. Returns (completed, skipped, failed)."""
+        """Download enabled parts (up to config.parallel_parts simultaneously). Returns (completed, skipped, failed)."""
         download_dir = Path(self.config.download_dir)
         download_dir.mkdir(parents=True, exist_ok=True)
 
-        completed = 0
-        skipped = 0
-        failed = 0
+        parallel_parts = max(1, min(int(self.config.parallel_parts), 4))
+        slot_sem = threading.Semaphore(parallel_parts)
+        counts_lock = threading.Lock()
+        counts = {"completed": 0, "skipped": 0, "failed": 0}
+        manual_abort_event = threading.Event()
+        active_futures = []
 
         with sync_playwright() as p:
             with open_browser_context(
@@ -121,7 +124,8 @@ class AutomationDownloader:
                 accept_downloads=True,
             ) as (context, active_browser):
                 self._log(
-                    f"Browser engine ready: {active_browser} ({'background' if self.config.headless else 'visible'})"
+                    f"Browser engine ready: {active_browser} "
+                    f"({'background' if self.config.headless else 'visible'}, {parallel_parts} parallel part(s))"
                 )
                 # Keep one primary page alive so closing a tab never exits a persistent Brave context
                 main_page = context.pages[0] if context.pages else context.new_page()
@@ -136,98 +140,155 @@ class AutomationDownloader:
 
                 context.on("page", on_new_page)
 
-                for part in parts:
-                    if self.stop_event.is_set():
-                        break
+                with ThreadPoolExecutor(max_workers=parallel_parts) as download_pool:
+                    for part in parts:
+                        if self.stop_event.is_set() or manual_abort_event.is_set():
+                            break
 
-                    if not part.enabled or part.status in (PartStatus.COMPLETED, PartStatus.SKIPPED):
-                        if part.status == PartStatus.COMPLETED:
-                            completed += 1
-                        elif part.status == PartStatus.SKIPPED:
-                            skipped += 1
-                        continue
+                        if not part.enabled or part.status in (PartStatus.COMPLETED, PartStatus.SKIPPED):
+                            with counts_lock:
+                                if part.status == PartStatus.COMPLETED:
+                                    counts["completed"] += 1
+                                elif part.status == PartStatus.SKIPPED:
+                                    counts["skipped"] += 1
+                            continue
 
-                    if not self._wait_if_paused(part):
-                        break
+                        if not self._wait_if_paused(part):
+                            break
 
-                    final_path = download_dir / part.filename
-                    part_temp_path = download_dir / f"{part.filename}.part"
-                    if (
-                        self.config.skip_existing
-                        and final_path.exists()
-                        and final_path.stat().st_size > 0
-                        and not part_temp_path.exists()
-                    ):
-                        size = final_path.stat().st_size
-                        part.status = PartStatus.SKIPPED
-                        part.downloaded_bytes = size
-                        part.total_bytes = size
-                        part.speed_bps = 0.0
-                        part.eta_seconds = 0.0
-                        part.error_message = ""
-                        self._emit(part)
-                        self._log(f"[Part {part.index}] Skipped existing file: {part.filename}")
-                        skipped += 1
-                        continue
-
-                    if main_page.is_closed():
-                        main_page = context.new_page()
-
-                    success = self._process_single_part_with_retries(part, main_page, context, download_dir)
-                    if self.stop_event.is_set():
-                        if part.status not in (PartStatus.COMPLETED, PartStatus.SKIPPED):
-                            part.status = PartStatus.STOPPED
+                        final_path = download_dir / part.filename
+                        part_temp_path = download_dir / f"{part.filename}.part"
+                        if (
+                            self.config.skip_existing
+                            and final_path.exists()
+                            and final_path.stat().st_size > 0
+                            and not part_temp_path.exists()
+                        ):
+                            size = final_path.stat().st_size
+                            part.status = PartStatus.SKIPPED
+                            part.downloaded_bytes = size
+                            part.total_bytes = size
                             part.speed_bps = 0.0
+                            part.eta_seconds = 0.0
+                            part.error_message = ""
                             self._emit(part)
-                        break
+                            self._log(f"[Part {part.index}] Skipped existing file: {part.filename}")
+                            with counts_lock:
+                                counts["skipped"] += 1
+                            continue
 
-                    if success:
-                        if part.status == PartStatus.SKIPPED:
-                            skipped += 1
-                        else:
-                            completed += 1
-                    else:
-                        failed += 1
+                        # Wait for a download slot before resolving the next part URL
+                        acquired = False
+                        while not acquired:
+                            if self.stop_event.is_set() or manual_abort_event.is_set():
+                                break
+                            acquired = slot_sem.acquire(timeout=0.25)
+                        if not acquired:
+                            break
 
-                    # If manual intervention (CAPTCHA/password) paused/stopped the queue, stop cleanly
-                    if part.status == PartStatus.ERROR and "manual" in part.error_message.lower():
-                        break
+                        if self.stop_event.is_set() or manual_abort_event.is_set():
+                            slot_sem.release()
+                            break
 
-                    if self.config.delay_between_parts_seconds > 0 and not self.stop_event.is_set():
-                        time.sleep(min(self.config.delay_between_parts_seconds, 5.0))
+                        if main_page.is_closed():
+                            main_page = context.new_page()
 
-        return completed, skipped, failed
+                        resolved = self._resolve_part_with_retries(part, main_page, context, download_dir)
+                        if resolved is None:
+                            slot_sem.release()
+                            if self.stop_event.is_set():
+                                if part.status not in (PartStatus.COMPLETED, PartStatus.SKIPPED):
+                                    part.status = PartStatus.STOPPED
+                                    part.speed_bps = 0.0
+                                    self._emit(part)
+                                break
+                            if part.status == PartStatus.SKIPPED:
+                                with counts_lock:
+                                    counts["skipped"] += 1
+                            elif part.status == PartStatus.COMPLETED:
+                                with counts_lock:
+                                    counts["completed"] += 1
+                            else:
+                                with counts_lock:
+                                    counts["failed"] += 1
+                                if part.status == PartStatus.ERROR and "manual" in part.error_message.lower():
+                                    manual_abort_event.set()
+                                    break
+                            continue
 
-    def _process_single_part_with_retries(
+                        dl_url, referer, ua, cookies, resolved_temp, resolved_final = resolved
+
+                        def run_http_download(
+                            p_obj: DownloadPart = part,
+                            u: str = dl_url,
+                            ref: str = referer,
+                            agent: str = ua,
+                            ck: dict[str, str] = cookies,
+                            t_path: Path = resolved_temp,
+                            f_path: Path = resolved_final,
+                        ) -> None:
+                            try:
+                                ok = self._download_http_with_retries(p_obj, u, ref, agent, ck, t_path, f_path)
+                                with counts_lock:
+                                    if ok:
+                                        if p_obj.status == PartStatus.SKIPPED:
+                                            counts["skipped"] += 1
+                                        else:
+                                            counts["completed"] += 1
+                                    elif not self.stop_event.is_set():
+                                        counts["failed"] += 1
+                            finally:
+                                slot_sem.release()
+
+                        fut = download_pool.submit(run_http_download)
+                        active_futures.append(fut)
+
+                        # When running strictly 1 part at a time, wait before resolving the next URL
+                        if parallel_parts == 1:
+                            fut.result()
+
+                        if self.config.delay_between_parts_seconds > 0 and not self.stop_event.is_set():
+                            time.sleep(min(self.config.delay_between_parts_seconds, 5.0))
+
+                    for fut in active_futures:
+                        fut.result()
+
+        return counts["completed"], counts["skipped"], counts["failed"]
+
+    def _download_http_with_retries(
         self,
         part: DownloadPart,
-        page: Page,
-        context: BrowserContext,
-        download_dir: Path,
+        dl_url: str,
+        referer: str,
+        user_agent: str,
+        cookies: dict[str, str],
+        part_temp_path: Path,
+        final_path: Path,
     ) -> bool:
         attempts = max(1, int(self.config.max_retries))
         for attempt in range(1, attempts + 1):
             if self.stop_event.is_set():
+                if part.status not in (PartStatus.COMPLETED, PartStatus.SKIPPED):
+                    part.status = PartStatus.STOPPED
+                    part.speed_bps = 0.0
+                    part.eta_seconds = 0.0
+                    self._emit(part)
                 return False
-            if not self._wait_if_paused(part, page=page):
+            if not self._wait_if_paused(part):
                 return False
 
             try:
-                self._download_part_once(part, page, context, download_dir)
+                ok = self._stream_http_file(part, dl_url, referer, user_agent, cookies, part_temp_path, final_path)
+                if not ok:
+                    raise RuntimeError("Host rejected direct HTTP stream for this signed URL.")
+                if self.stop_event.is_set() and part.status not in (PartStatus.COMPLETED, PartStatus.SKIPPED):
+                    return False
                 return True
-            except ManualInterventionError as exc:
-                part.status = PartStatus.ERROR
-                part.error_message = f"Manual action needed: {exc}"
-                part.speed_bps = 0.0
-                part.eta_seconds = 0.0
-                self._emit(part)
-                self._log(f"[Part {part.index}] {part.error_message}")
-                return False
             except Exception as exc:
                 if self.stop_event.is_set():
                     return False
                 err_text = str(exc).strip() or exc.__class__.__name__
-                self._log(f"[Part {part.index}] Attempt {attempt}/{attempts} failed: {err_text}")
+                self._log(f"[Part {part.index}] Download attempt {attempt}/{attempts} failed: {err_text}")
                 if attempt < attempts:
                     time.sleep(min(2 * attempt, 6))
                 else:
@@ -239,13 +300,54 @@ class AutomationDownloader:
                     return False
         return False
 
-    def _download_part_once(
+    def _resolve_part_with_retries(
         self,
         part: DownloadPart,
         page: Page,
         context: BrowserContext,
         download_dir: Path,
-    ) -> None:
+    ) -> tuple[str, str, str, dict[str, str], Path, Path] | None:
+        """Resolve part to HTTP download metadata or handle browser-managed download inline."""
+        attempts = max(1, int(self.config.max_retries))
+        for attempt in range(1, attempts + 1):
+            if self.stop_event.is_set():
+                return None
+            if not self._wait_if_paused(part, page=page):
+                return None
+
+            try:
+                return self._resolve_or_browser_save_once(part, page, context, download_dir)
+            except ManualInterventionError as exc:
+                part.status = PartStatus.ERROR
+                part.error_message = f"Manual action needed: {exc}"
+                part.speed_bps = 0.0
+                part.eta_seconds = 0.0
+                self._emit(part)
+                self._log(f"[Part {part.index}] {part.error_message}")
+                return None
+            except Exception as exc:
+                if self.stop_event.is_set():
+                    return None
+                err_text = str(exc).strip() or exc.__class__.__name__
+                self._log(f"[Part {part.index}] Resolve attempt {attempt}/{attempts} failed: {err_text}")
+                if attempt < attempts:
+                    time.sleep(min(2 * attempt, 6))
+                else:
+                    part.status = PartStatus.ERROR
+                    part.error_message = err_text
+                    part.speed_bps = 0.0
+                    part.eta_seconds = 0.0
+                    self._emit(part)
+                    return None
+        return None
+
+    def _resolve_or_browser_save_once(
+        self,
+        part: DownloadPart,
+        page: Page,
+        context: BrowserContext,
+        download_dir: Path,
+    ) -> tuple[str, str, str, dict[str, str], Path, Path] | None:
         part.error_message = ""
         part.status = PartStatus.PREPARING
         self._emit(part)
@@ -297,29 +399,23 @@ class AutomationDownloader:
                 part.eta_seconds = 0.0
                 self._emit(part)
                 self._log(f"[Part {part.index}] Skipped existing file: {part.filename}")
-                return
+                return None
 
             dl_url = dl.url or ""
             if dl_url.startswith(("http://", "https://")):
                 cookies = {c["name"]: c["value"] for c in context.cookies()}
                 ua = page.evaluate("navigator.userAgent")
                 referer = page.url
-                try:
-                    dl.cancel()
-                except Exception:
-                    pass
+                probe = self._probe_range_support(dl_url, {"User-Agent": ua, "Referer": referer}, cookies)
+                if probe is not False:
+                    try:
+                        dl.cancel()
+                    except Exception:
+                        pass
+                    return (dl_url, referer, ua, cookies, part_temp_path, final_path)
 
-                streamed = self._stream_http_file(part, dl_url, referer, ua, cookies, part_temp_path, final_path)
-                if streamed:
-                    return
-
-                # Fallback to Playwright native save if HTTP stream was rejected (e.g. strict hotlink/POST token)
+                # Fallback to Playwright native save if HTTP stream probe was rejected (401/403/405/html)
                 self._log(f"[Part {part.index}] Falling back to browser download...")
-                captured_downloads.clear()
-                self._click_download_trigger(page, part, captured_downloads)
-                if not captured_downloads:
-                    raise RuntimeError("Fallback browser download did not start.")
-                dl = captured_downloads[0]
 
             # Browser-managed save_as fallback (or blob:/data: URL)
             part.status = PartStatus.DOWNLOADING
@@ -335,6 +431,7 @@ class AutomationDownloader:
             part.status = PartStatus.COMPLETED
             self._emit(part)
             self._log(f"[Part {part.index}] Completed: {part.filename}")
+            return None
         finally:
             try:
                 page.remove_listener("download", on_download)

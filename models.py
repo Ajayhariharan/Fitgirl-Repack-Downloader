@@ -74,6 +74,7 @@ class AppConfig:
     skip_existing: bool = True
     max_retries: int = 3
     connections: int = 8
+    parallel_parts: int = 2
     browser_engine: str = "brave"  # "brave", "auto", or "chromium"
     brave_path: str = ""
     brave_profile_dir: str = field(default_factory=lambda: str(get_app_data_dir() / ".brave_profile"))

@@ -434,6 +434,14 @@ class MainWindow(QMainWindow):
         self.browser_combo.setMinimumWidth(145)
         opts_row2.addWidget(self.browser_combo)
 
+        opts_row2.addWidget(QLabel("Parallel Parts:"))
+        self.parallel_spin = QSpinBox()
+        self.parallel_spin.setRange(1, 4)
+        self.parallel_spin.setValue(2)
+        self.parallel_spin.setFixedWidth(58)
+        self.parallel_spin.setToolTip("Number of parts to download simultaneously (default: 2)")
+        opts_row2.addWidget(self.parallel_spin)
+
         opts_row2.addWidget(QLabel("Connections:"))
         self.conns_spin = QSpinBox()
         self.conns_spin.setRange(1, 16)
@@ -712,6 +720,7 @@ class MainWindow(QMainWindow):
             skip_existing=self.skip_chk.isChecked(),
             max_retries=self.retries_spin.value(),
             connections=self.conns_spin.value(),
+            parallel_parts=self.parallel_spin.value(),
             browser_engine=self._selected_browser_engine(),
             brave_path=self.brave_path_input.text().strip(),
             url_filter_regex=self.filter_input.text().strip(),
@@ -953,6 +962,7 @@ class MainWindow(QMainWindow):
             return
 
         part = self.parts[row]
+        prev_status = part.status
         status_enum = PartStatus(status_str)
         part.status = status_enum
         part.downloaded_bytes = int(downloaded)
@@ -994,39 +1004,53 @@ class MainWindow(QMainWindow):
             self.pause_btn.setText("▶ Resume")
             self._set_status_pill("Paused — Verify in Brave, then click Resume", "#b45309")
 
-        if status_enum in (PartStatus.PREPARING, PartStatus.WAITING, PartStatus.DOWNLOADING):
+        if prev_status != status_enum and status_enum in (PartStatus.PREPARING, PartStatus.DOWNLOADING):
             self.table.scrollToItem(self.table.item(row, 0))
 
         self._update_chunk_visualizer(part)
         self._refresh_overall_stats()
 
-    def _update_chunk_visualizer(self, part: DownloadPart) -> None:
-        if part.chunks and part.total_bytes > 0:
-            active = sum(1 for _, end, cur in part.chunks if cur <= end)
-            total_c = len(part.chunks)
-            self.chunk_title_lbl.setText(f"Active Chunks — #{part.index:03d} {part.filename}")
-            speed_txt = f"{format_bytes(part.speed_bps)}/s" if part.speed_bps > 0 else part.status.value
-            self.chunk_stats_lbl.setText(f"{active}/{total_c} active chunks • {speed_txt}")
-            self.chunk_map_bar.set_chunks(part.total_bytes, part.chunks)
+    def _update_chunk_visualizer(self, latest_part: DownloadPart) -> None:
+        active_downloading = [p for p in self.parts if p.status == PartStatus.DOWNLOADING]
+        display_part = next((p for p in active_downloading if p.chunks and p.total_bytes > 0), latest_part)
+
+        if display_part.chunks and display_part.total_bytes > 0:
+            active_c = sum(1 for _, end, cur in display_part.chunks if cur <= end)
+            total_c = len(display_part.chunks)
+            if len(active_downloading) > 1:
+                active_ids = ", ".join(f"#{p.index:03d}" for p in active_downloading[:4])
+                total_spd = sum(p.speed_bps for p in active_downloading)
+                self.chunk_title_lbl.setText(
+                    f"Active Chunks ({len(active_downloading)} parts: {active_ids}) — Showing #{display_part.index:03d} {display_part.filename}"
+                )
+                speed_txt = f"{format_bytes(total_spd)}/s total" if total_spd > 0 else display_part.status.value
+            else:
+                self.chunk_title_lbl.setText(f"Active Chunks — #{display_part.index:03d} {display_part.filename}")
+                speed_txt = f"{format_bytes(display_part.speed_bps)}/s" if display_part.speed_bps > 0 else display_part.status.value
+
+            self.chunk_stats_lbl.setText(f"{active_c}/{total_c} active chunks • {speed_txt}")
+            self.chunk_map_bar.set_chunks(display_part.total_bytes, display_part.chunks)
 
             pills: list[str] = []
-            for idx, (s, e, c) in enumerate(part.chunks[:16], start=1):
+            for idx, (s, e, c) in enumerate(display_part.chunks[:16], start=1):
                 seg_len = max(1, (e - s) + 1)
                 pct = min(100, int((max(0, min(c, e + 1) - s) / seg_len) * 100))
                 pills.append(f"C{idx}:{pct:3d}%")
-            if len(part.chunks) > 16:
-                pills.append(f"+{len(part.chunks) - 16} more")
+            if len(display_part.chunks) > 16:
+                pills.append(f"+{len(display_part.chunks) - 16} more")
             self.chunk_pills_lbl.setText("   ".join(pills))
             self.chunk_pills_lbl.setVisible(True)
-        elif part.status == PartStatus.COMPLETED:
-            self.chunk_title_lbl.setText(f"Completed — #{part.index:03d} {part.filename}")
+        elif display_part.status == PartStatus.COMPLETED and not active_downloading:
+            self.chunk_title_lbl.setText(f"Completed — #{display_part.index:03d} {display_part.filename}")
             self.chunk_stats_lbl.setText("100%")
             self.chunk_pills_lbl.setVisible(False)
-            if part.total_bytes > 0:
-                self.chunk_map_bar.set_chunks(part.total_bytes, [(0, part.total_bytes - 1, part.total_bytes)])
-        elif part.status in (PartStatus.PREPARING, PartStatus.WAITING):
-            self.chunk_title_lbl.setText(f"Preparing — #{part.index:03d} {part.filename}")
-            self.chunk_stats_lbl.setText(part.error_message or part.status.value)
+            if display_part.total_bytes > 0:
+                self.chunk_map_bar.set_chunks(
+                    display_part.total_bytes, [(0, display_part.total_bytes - 1, display_part.total_bytes)]
+                )
+        elif display_part.status in (PartStatus.PREPARING, PartStatus.WAITING) and not active_downloading:
+            self.chunk_title_lbl.setText(f"Preparing — #{display_part.index:03d} {display_part.filename}")
+            self.chunk_stats_lbl.setText(display_part.error_message or display_part.status.value)
             self.chunk_pills_lbl.setVisible(False)
             self.chunk_map_bar.clear()
 
@@ -1161,6 +1185,7 @@ class MainWindow(QMainWindow):
         self.headless_chk.setEnabled(not busy)
         self.skip_chk.setEnabled(not busy)
         self.browser_combo.setEnabled(not busy)
+        self.parallel_spin.setEnabled(not busy)
         self.conns_spin.setEnabled(not busy)
         self.retries_spin.setEnabled(not busy)
         self.clear_done_btn.setEnabled(not busy and bool(self.parts))
@@ -1185,6 +1210,7 @@ class MainWindow(QMainWindow):
             self.skip_chk.setChecked(bool(data.get("skip_existing", True)))
             self.tray_chk.setChecked(bool(data.get("minimize_to_tray", False)))
             self.retries_spin.setValue(int(data.get("max_retries", 3)))
+            self.parallel_spin.setValue(int(data.get("parallel_parts", 2)))
             self.conns_spin.setValue(int(data.get("connections", 8)))
             saved_engine = data.get("browser_engine", "brave")
             idx = self.browser_combo.findData(saved_engine)
@@ -1204,6 +1230,7 @@ class MainWindow(QMainWindow):
             "skip_existing": self.skip_chk.isChecked(),
             "minimize_to_tray": self.tray_chk.isChecked(),
             "max_retries": self.retries_spin.value(),
+            "parallel_parts": self.parallel_spin.value(),
             "connections": self.conns_spin.value(),
             "browser_engine": self._selected_browser_engine(),
             "brave_path": self.brave_path_input.text().strip(),
