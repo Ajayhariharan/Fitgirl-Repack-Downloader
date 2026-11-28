@@ -73,45 +73,29 @@ class MockDownloadSiteHandler(BaseHTTPRequestHandler):
             part_num = int(m.group(1))
             filename = f"part00{part_num}.rar"
             MockDownloadSiteHandler.click_counts[filename] = 0
-            html = f"""<!doctype html>
+            # Simulate Step 1 (op=download1 + method_free) before Step 2 countdown for part 1
+            if part_num == 1:
+                html = f"""<!doctype html>
 <html>
-<head><title>FileKeeper Mock - {filename}</title></head>
+<head><title>FileKeeper Step 1 - {filename}</title></head>
 <body>
-  <div id="download-countdown" data-countdown="1" data-has-captcha="false" data-has-password="false">
-    <span id="countdown-number">1</span>
-    <span id="countdown-text">1</span>
-  </div>
-  <script>
-    let clicks = 0;
-    setTimeout(() => {{
-      const el = document.getElementById('download-countdown');
-      el.innerHTML = `
-        <button id="download-button">Free download</button>
-        <a href="#" id="download-link">click here.</a>
-      `;
-      function trigger() {{
-        clicks += 1;
-        window.open('/ad_popup', '_blank');
-        if (clicks === 1) {{
-          // Simulate ad overlay intercepting first click
-          return;
-        }}
-        const form = document.createElement('form');
-        form.method = 'POST';
-        form.action = '/cdn/{filename}';
-        document.body.appendChild(form);
-        form.submit();
-      }}
-      document.getElementById('download-button').addEventListener('click', trigger);
-      document.getElementById('download-link').addEventListener('click', (e) => {{
-        e.preventDefault();
-        trigger();
-      }});
-    }}, 900);
-  </script>
+  <form method="POST" action="/fk_step2/{part_num}">
+    <input type="hidden" name="op" value="download1" />
+    <button type="submit" name="method_free" value="Free Download">Free Download</button>
+  </form>
 </body>
 </html>"""
+                self._send_html(html)
+                return
+            html = self._fk_step2_html(filename)
             self._send_html(html)
+            return
+
+        m2 = re.match(r"^/fk_step2/(\d+)$", path)
+        if m2:
+            part_num = int(m2.group(1))
+            filename = f"part00{part_num}.rar"
+            self._send_html(self._fk_step2_html(filename))
             return
 
         if path == "/paste_plaintext":
@@ -209,6 +193,10 @@ class MockDownloadSiteHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
+        if parsed.path.startswith("/fk_step2/"):
+            part_num = int(parsed.path.split("/fk_step2/", 1)[1])
+            self._send_html(self._fk_step2_html(f"part00{part_num}.rar"))
+            return
         if parsed.path.startswith("/cdn/"):
             fname = parsed.path.split("/cdn/", 1)[1]
             self.send_response(302)
@@ -216,6 +204,46 @@ class MockDownloadSiteHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         self.send_error(404)
+
+    @staticmethod
+    def _fk_step2_html(filename: str) -> str:
+        return f"""<!doctype html>
+<html>
+<head><title>FileKeeper Mock - {filename}</title></head>
+<body>
+  <div id="download-countdown" data-countdown="1" data-has-captcha="false" data-has-password="false">
+    <span id="countdown-number">1</span>
+    <span id="countdown-text">1</span>
+  </div>
+  <script>
+    let clicks = 0;
+    setTimeout(() => {{
+      const el = document.getElementById('download-countdown');
+      el.innerHTML = `
+        <button id="download-button">Free download</button>
+        <a href="#" id="download-link">click here.</a>
+      `;
+      function trigger() {{
+        clicks += 1;
+        window.open('/ad_popup', '_blank');
+        if (clicks === 1) {{
+          return;
+        }}
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = '/cdn/{filename}';
+        document.body.appendChild(form);
+        form.submit();
+      }}
+      document.getElementById('download-button').addEventListener('click', trigger);
+      document.getElementById('download-link').addEventListener('click', (e) => {{
+        e.preventDefault();
+        trigger();
+      }});
+    }}, 900);
+  </script>
+</body>
+</html>"""
 
     def _send_html(self, html: str) -> None:
         data = html.encode("utf-8")

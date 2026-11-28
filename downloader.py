@@ -361,7 +361,11 @@ class AutomationDownloader:
 
         try:
             try:
-                page.goto(part.url, wait_until="domcontentloaded", timeout=self.config.timeout_seconds * 1000)
+                page.goto(part.url, wait_until="commit", timeout=self.config.timeout_seconds * 1000)
+                try:
+                    page.wait_for_load_state("domcontentloaded", timeout=12000)
+                except Exception:
+                    pass
             except Exception as exc:
                 # Playwright throws "Download is starting" when navigating directly to a file URL
                 if "download is starting" not in str(exc).lower() or not captured_downloads:
@@ -457,7 +461,11 @@ class AutomationDownloader:
 
         try:
             try:
-                page.goto(part.url, wait_until="domcontentloaded", timeout=self.config.timeout_seconds * 1000)
+                page.goto(part.url, wait_until="commit", timeout=self.config.timeout_seconds * 1000)
+                try:
+                    page.wait_for_load_state("domcontentloaded", timeout=12000)
+                except Exception:
+                    pass
             except Exception as exc:
                 if "download is starting" not in str(exc).lower() or not captured_downloads:
                     raise
@@ -522,6 +530,7 @@ class AutomationDownloader:
         max_wait = max(float(self.config.timeout_seconds), 45.0)
         deadline = time.monotonic() + max_wait
         last_sec_logged = ""
+        step1_clicked = False
 
         while time.monotonic() < deadline:
             if self.stop_event.is_set():
@@ -548,10 +557,14 @@ class AutomationDownloader:
                             return s.display !== 'none' && s.visibility !== 'hidden' && el.offsetParent !== null;
                         };
 
+                        // Step 1 FileKeeper form (op=download1 + method_free) before the 5s countdown page
+                        const step1Btn = document.querySelector('button[name="method_free"], input[name="method_free"]');
+                        const hasStep1 = Boolean(step1Btn && isVisible(step1Btn) && !cdEl);
+
                         const dlBtn = document.getElementById('download-button')
-                            || Array.from(document.querySelectorAll('button, a')).find(
+                            || (!hasStep1 && Array.from(document.querySelectorAll('button, a')).find(
                                 el => isVisible(el) && /^(free\\s+download|download(\\s+now)?|start\\s+download)$/i.test((el.innerText || '').trim())
-                            );
+                            ));
                         const dlLink = document.getElementById('download-link');
                         const pwdField = document.getElementById('file-password');
 
@@ -566,7 +579,8 @@ class AutomationDownloader:
 
                         return {
                             countdownVal,
-                            btnReady: isVisible(dlBtn) || isVisible(dlLink),
+                            hasStep1,
+                            btnReady: !hasStep1 && (isVisible(dlBtn) || isVisible(dlLink)),
                             hasCaptcha: Boolean(hasCaptchaAttr && isVisible(document.getElementById('download-button'))) || isVisible(captchaIframe),
                             isCloudflareGate,
                             hasPwd: Boolean(hasPwdAttr && isVisible(pwdField)) || isVisible(pwdField),
@@ -605,9 +619,18 @@ class AutomationDownloader:
                 self.pause_event.set()
                 if not self._wait_if_paused(part, page=page):
                     return
-                # Reset wait deadline after manual verification
                 deadline = time.monotonic() + max_wait
                 last_sec_logged = ""
+                continue
+
+            if state["hasStep1"] and not step1_clicked:
+                step1_clicked = True
+                self._log(f"[Part {part.index}] Submitting Free Download step...")
+                try:
+                    page.locator("button[name='method_free'], input[name='method_free']").first.click(timeout=5000)
+                except Exception:
+                    step1_clicked = False
+                page.wait_for_timeout(800)
                 continue
 
             if state["btnReady"]:
