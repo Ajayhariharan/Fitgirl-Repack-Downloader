@@ -5,6 +5,8 @@ import shutil
 import subprocess
 import sys
 
+os.environ["GRADIO_SSR_MODE"] = "false"
+
 import uvicorn
 
 import web_app
@@ -23,14 +25,8 @@ def _ensure_browser_available() -> None:
     subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], check=False)
 
 
-try:
-    import gradio as gr
-
-    with gr.Blocks(title="FitGirl Repack Downloader") as _demo:
-        gr.Markdown("FitGirl Repack Downloader Web UI is served at `/`")
-    app = gr.mount_gradio_app(web_app.app, _demo, path="/gradio")
-except ImportError:
-    app = web_app.app
+# Serve FastAPI Mobile UI directly on port 7860 without Gradio SSR binding port 7860 during lifespan
+app = web_app.app
 
 
 if __name__ == "__main__":
