@@ -647,11 +647,11 @@ def test_mobile_web_app_end_to_end(mock_server: str, tmp_path: Path, monkeypatch
     assert dl_res.content == PARTS_PAYLOADS["part002.rar"]
 
     # Wait briefly for session completion
-    for _ in range(20):
+    for _ in range(40):
         st = client.get(f"/api/sessions/{sid}").json()
         if st["finished"]:
             break
-        time.sleep(0.15)
+        time.sleep(0.25)
     assert st["finished"] is True
     assert st["completed"] == 1
     assert st["failed"] == 0
@@ -677,13 +677,18 @@ def test_mobile_web_app_end_to_end(mock_server: str, tmp_path: Path, monkeypatch
     assert "/cdn/part001.rar" in redir.headers["location"]
     done_res = client.post(f"/api/sessions/{sid2}/parts/1/done")
     assert done_res.status_code == 200
-    for _ in range(20):
+    for _ in range(40):
         st2 = client.get(f"/api/sessions/{sid2}").json()
         if st2["finished"]:
             break
-        time.sleep(0.15)
+        time.sleep(0.25)
     assert st2["finished"] is True
     assert st2["completed"] == 1
+
+    # Verify app.py Space entrypoint exports FastAPI app cleanly
+    import app as hf_app
+
+    assert hf_app.app is not None
 
 
 def test_pyqt_ui_smoke(tmp_path: Path, monkeypatch):

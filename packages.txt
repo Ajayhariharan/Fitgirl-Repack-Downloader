@@ -1,0 +1,3 @@
+chromium
+libatomic1
+ca-certificates

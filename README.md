@@ -3,7 +3,8 @@ title: FitGirl Repack Downloader
 emoji: ⬇️
 colorFrom: blue
 colorTo: green
-sdk: docker
+sdk: gradio
+app_file: app.py
 app_port: 7860
 ---
 
@@ -43,9 +44,13 @@ Double-click `run.bat` or run:
 python main.py
 ```
 
-### Option 3: Mobile Web App (Hugging Face Spaces / Render / Browser)
+### Option 3: Mobile Web App (Hugging Face Gradio Space — Free / Render / Browser)
 
-- **Recommended Free Cloud Host (No 5 GB bandwidth suspension)**: Create a **Docker Space** on [Hugging Face Spaces](https://huggingface.co/new-space) using this repo (`app_port: 7860` is preconfigured in `Dockerfile` and `README.md`).
+- **Recommended Free Cloud Host (No 5 GB bandwidth suspension)**:
+  1. Go to https://huggingface.co/new-space
+  2. Choose **Gradio** -> **Blank** -> **CPU Basic (Free tier)** (Docker Spaces require paid tier on HF, while Gradio + CPU Basic is free).
+  3. Push or sync `https://github.com/Ajayhariharan/Fitgirl-Repack-Downloader` into the Space (`app.py`, `packages.txt`, and `requirements.txt` are preconfigured).
+  4. Open the direct `https://<username>-<space>.hf.space` URL in Mobile Chrome.
 - **Direct CDN Mode (`0 Server GB`)**: Redirects Mobile Chrome directly to the resolved host URL so zero file bytes count against server bandwidth.
 - **Render Blueprint URL** (note: Render's free Hobby plan suspends at 5 GB/month if using Proxy Stream): `https://render.com/deploy?repo=https://github.com/Ajayhariharan/Fitgirl-Repack-Downloader`
 - Or run locally for mobile/LAN testing:

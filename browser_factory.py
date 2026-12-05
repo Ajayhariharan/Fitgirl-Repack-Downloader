@@ -122,9 +122,22 @@ def open_browser_context(
         return
 
     launch_args = []
+    launch_kwargs: dict[str, object] = {"headless": headless}
     if os.name != "nt":
         launch_args = ["--no-sandbox", "--disable-dev-shm-usage"]
-    browser = playwright.chromium.launch(headless=headless, args=launch_args)
+        for candidate in (
+            shutil.which("chromium"),
+            shutil.which("chromium-browser"),
+            shutil.which("google-chrome"),
+            "/usr/bin/chromium",
+            "/usr/bin/chromium-browser",
+            "/usr/bin/google-chrome",
+        ):
+            if candidate and os.path.isfile(candidate):
+                launch_kwargs["executable_path"] = candidate
+                break
+    launch_kwargs["args"] = launch_args
+    browser = playwright.chromium.launch(**launch_kwargs)
     context = browser.new_context(
         accept_downloads=accept_downloads,
         viewport={"width": 1280, "height": 800},
