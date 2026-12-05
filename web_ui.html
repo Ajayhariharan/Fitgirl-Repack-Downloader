@@ -149,8 +149,8 @@
         <div class="grow">
           <label for="modeSel">Mobile Chrome Mode</label>
           <select id="modeSel">
-            <option value="stream" selected>Proxy Stream (Auto)</option>
-            <option value="direct">Direct CDN Link</option>
+            <option value="direct" selected>Direct CDN (0 Server GB)</option>
+            <option value="stream">Proxy Stream (Uses Server GB)</option>
           </select>
         </div>
       </div>
@@ -381,6 +381,18 @@
           dlBtn.textContent = mode === "direct" ? "⬇ Open Direct CDN" : "⬇ Tap to Download in Chrome";
           dlLink.appendChild(dlBtn);
           actions.appendChild(dlLink);
+          if (mode === "direct" && p.status !== "Completed" && state.sessionId) {
+            const doneBtn = document.createElement("button");
+            doneBtn.type = "button";
+            doneBtn.className = "btn-green btn-sm";
+            doneBtn.textContent = "✓ Done / Next";
+            doneBtn.addEventListener("click", async () => {
+              doneBtn.disabled = true;
+              await fetch(`/api/sessions/${state.sessionId}/parts/${p.index}/done`, { method: "POST" });
+              pollSession();
+            });
+            actions.appendChild(doneBtn);
+          }
           card.appendChild(actions);
         }
 

@@ -274,23 +274,17 @@ def _run_session_worker(session: DownloadSession) -> None:
 
                         session.log(f"[Part {wp.index}] Download ready: {rec.filename}")
 
-                        if session.transfer_mode == "direct":
-                            # In direct link mode, mark handed off after brief gap and release slot
-                            rec.done_event.set()
+                        pending_tokens.append(rec)
+
+                        def watch_release(r: ResolvedLink = rec) -> None:
+                            while not r.done_event.wait(timeout=0.5):
+                                if session.stop_event.is_set():
+                                    break
                             slot_sem.release()
-                        else:
-                            pending_tokens.append(rec)
 
-                            def watch_release(r: ResolvedLink = rec) -> None:
-                                # Wait up to 30 min for client Chrome stream completion (or stop)
-                                while not r.done_event.wait(timeout=0.5):
-                                    if session.stop_event.is_set():
-                                        break
-                                slot_sem.release()
+                        threading.Thread(target=watch_release, daemon=True).start()
 
-                            threading.Thread(target=watch_release, daemon=True).start()
-
-                        if parallel == 1 and session.transfer_mode != "direct":
+                        if parallel == 1:
                             while not rec.done_event.wait(timeout=0.5):
                                 if session.stop_event.is_set():
                                     break
@@ -441,6 +435,33 @@ def api_stop_session(session_id: str) -> dict[str, bool]:
     return {"stopped": True}
 
 
+@app.post("/api/sessions/{session_id}/parts/{part_index}/done")
+def api_mark_part_done(session_id: str, part_index: int) -> dict[str, bool]:
+    with STORE_LOCK:
+        sess = SESSIONS.get(session_id)
+    if not sess:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    token_to_release = ""
+    with sess.lock:
+        wp = sess.get_part(part_index)
+        if not wp:
+            raise HTTPException(status_code=404, detail="Part not found")
+        token_to_release = wp.download_token
+        if wp.status != "Completed":
+            wp.status = "Completed"
+            wp.status_detail = "Done"
+            sess.completed += 1
+
+    if token_to_release:
+        with STORE_LOCK:
+            rec = TOKENS.get(token_to_release)
+        if rec:
+            rec.done_event.set()
+    sess.log(f"[Part {part_index}] Marked done -> advancing queue.")
+    return {"ok": True}
+
+
 @app.get("/api/direct/{token}")
 def api_direct(token: str) -> RedirectResponse:
     with STORE_LOCK:
@@ -451,11 +472,9 @@ def api_direct(token: str) -> RedirectResponse:
     if sess:
         with sess.lock:
             wp = sess.get_part(rec.part_index)
-            if wp is not None:
-                wp.status = "Completed"
-                wp.status_detail = "Sent to Chrome"
-            sess.completed += 1
-    rec.done_event.set()
+            if wp is not None and wp.status == "Ready":
+                wp.status = "Downloading"
+                wp.status_detail = "In Chrome (Direct)"
     return RedirectResponse(url=rec.dl_url, status_code=302)
 
 

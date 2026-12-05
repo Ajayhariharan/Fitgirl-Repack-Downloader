@@ -656,6 +656,35 @@ def test_mobile_web_app_end_to_end(mock_server: str, tmp_path: Path, monkeypatch
     assert st["completed"] == 1
     assert st["failed"] == 0
 
+    # 4. Verify Direct CDN pacing + /done endpoint advances cleanly without flooding
+    sess2_res = client.post(
+        "/api/sessions",
+        json={"parts": parts[:1], "parallel_parts": 1, "transfer_mode": "direct"},
+    )
+    assert sess2_res.status_code == 200
+    sid2 = sess2_res.json()["session_id"]
+
+    tok2 = None
+    for _ in range(40):
+        st2 = client.get(f"/api/sessions/{sid2}").json()
+        if st2["parts"][0].get("download_token"):
+            tok2 = st2["parts"][0]["download_token"]
+            break
+        time.sleep(0.25)
+    assert tok2 is not None
+    redir = client.get(f"/api/direct/{tok2}", follow_redirects=False)
+    assert redir.status_code == 302
+    assert "/cdn/part001.rar" in redir.headers["location"]
+    done_res = client.post(f"/api/sessions/{sid2}/parts/1/done")
+    assert done_res.status_code == 200
+    for _ in range(20):
+        st2 = client.get(f"/api/sessions/{sid2}").json()
+        if st2["finished"]:
+            break
+        time.sleep(0.15)
+    assert st2["finished"] is True
+    assert st2["completed"] == 1
+
 
 def test_pyqt_ui_smoke(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")

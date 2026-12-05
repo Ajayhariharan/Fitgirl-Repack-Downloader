@@ -1,3 +1,12 @@
+---
+title: FitGirl Repack Downloader
+emoji: ⬇️
+colorFrom: blue
+colorTo: green
+sdk: docker
+app_port: 7860
+---
+
 # FitGirl Repack Downloader
 
 A PyQt6 + Playwright desktop automation downloader for sequential multi-part downloads with Brave Browser support and multi-chunk HTTP Range acceleration.
@@ -34,15 +43,15 @@ Double-click `run.bat` or run:
 python main.py
 ```
 
-### Option 3: Mobile Web App (Render / Browser)
+### Option 3: Mobile Web App (Hugging Face Spaces / Render / Browser)
 
-Deploy directly to Render using the included `Dockerfile` and `render.yaml`:
-
-- One-click Render Blueprint URL: `https://render.com/deploy?repo=https://github.com/Ajayhariharan/Fitgirl-Repack-Downloader`
+- **Recommended Free Cloud Host (No 5 GB bandwidth suspension)**: Create a **Docker Space** on [Hugging Face Spaces](https://huggingface.co/new-space) using this repo (`app_port: 7860` is preconfigured in `Dockerfile` and `README.md`).
+- **Direct CDN Mode (`0 Server GB`)**: Redirects Mobile Chrome directly to the resolved host URL so zero file bytes count against server bandwidth.
+- **Render Blueprint URL** (note: Render's free Hobby plan suspends at 5 GB/month if using Proxy Stream): `https://render.com/deploy?repo=https://github.com/Ajayhariharan/Fitgirl-Repack-Downloader`
 - Or run locally for mobile/LAN testing:
 
 ```powershell
-uvicorn web_app:app --host 0.0.0.0 --port 8000
+uvicorn web_app:app --host 0.0.0.0 --port 7860
 ```
 
 ## Build Standalone `.exe`
